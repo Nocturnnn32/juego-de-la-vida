@@ -1,0 +1,1322 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Juego de la Vida – Crecimiento Urbano</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@300;400;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --blue-deep:    #0a1628;
+    --blue-mid:     #0d2244;
+    --blue-primary: #1a4fa0;
+    --blue-bright:  #2277e0;
+    --blue-glow:    #4da6ff;
+    --blue-neon:    #00b4ff;
+    --white:        #ffffff;
+    --white-dim:    rgba(255,255,255,0.85);
+    --white-ghost:  rgba(255,255,255,0.12);
+    --accent-cyan:  #00e5ff;
+    --accent-gold:  #f0c040;
+    --accent-green: #00e676;
+    --accent-red:   #ff4444;
+    --glass:        rgba(13,34,68,0.72);
+    --glass-border: rgba(77,166,255,0.25);
+    --shadow:       0 8px 32px rgba(0,100,255,0.18);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Rajdhani', sans-serif;
+    background: var(--blue-deep);
+    color: var(--white);
+    min-height: 100vh;
+    overflow-x: hidden;
+    position: relative;
+  }
+
+  /* ── BACKGROUND IMAGE ── */
+  #bg-layer {
+    position: fixed; inset: 0; z-index: 0;
+    background: url('img2.png') center/cover no-repeat;
+    filter: brightness(0.22) saturate(1.4) hue-rotate(10deg);
+  }
+  #bg-overlay {
+    position: fixed; inset: 0; z-index: 1;
+    background:
+      radial-gradient(ellipse 80% 60% at 50% 0%, rgba(26,79,160,0.55) 0%, transparent 70%),
+      radial-gradient(ellipse 60% 40% at 100% 100%, rgba(0,180,255,0.18) 0%, transparent 60%),
+      linear-gradient(180deg, rgba(10,22,40,0.55) 0%, rgba(10,22,40,0.78) 100%);
+    pointer-events: none;
+  }
+
+  /* ── GRID NOISE TEXTURE ── */
+  #bg-grid {
+    position: fixed; inset: 0; z-index: 2; pointer-events: none;
+    background-image:
+      linear-gradient(rgba(0,180,255,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,180,255,0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  /* ── LAYOUT ── */
+  #app {
+    position: relative; z-index: 10;
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 0 20px 60px;
+  }
+
+  /* ── HEADER ── */
+  header {
+    text-align: center;
+    padding: 36px 0 24px;
+    border-bottom: 1px solid var(--glass-border);
+    margin-bottom: 28px;
+    position: relative;
+  }
+  header::after {
+    content: '';
+    position: absolute; bottom: -1px; left: 50%; transform: translateX(-50%);
+    width: 200px; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--blue-neon), transparent);
+  }
+
+  .badge {
+    display: inline-block;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.72rem;
+    letter-spacing: 3px;
+    color: var(--blue-neon);
+    background: rgba(0,180,255,0.1);
+    border: 1px solid rgba(0,180,255,0.3);
+    padding: 4px 16px;
+    border-radius: 2px;
+    margin-bottom: 14px;
+    text-transform: uppercase;
+  }
+
+  h1 {
+    font-family: 'Orbitron', monospace;
+    font-size: clamp(1.5rem, 4vw, 2.8rem);
+    font-weight: 900;
+    letter-spacing: 2px;
+    line-height: 1.1;
+    background: linear-gradient(135deg, var(--white) 0%, var(--blue-glow) 50%, var(--accent-cyan) 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    background-clip: text;
+    text-shadow: none;
+  }
+
+  .subtitle {
+    font-size: 1rem;
+    color: rgba(255,255,255,0.55);
+    letter-spacing: 1px;
+    margin-top: 8px;
+    font-weight: 300;
+  }
+
+  /* ── TABS ── */
+  .tabs {
+    display: flex; gap: 4px;
+    background: rgba(10,22,40,0.5);
+    border: 1px solid var(--glass-border);
+    border-radius: 6px;
+    padding: 4px;
+    margin-bottom: 24px;
+    backdrop-filter: blur(12px);
+  }
+  .tab-btn {
+    flex: 1;
+    font-family: 'Orbitron', monospace;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    padding: 10px 6px;
+    border: none; cursor: pointer;
+    border-radius: 4px;
+    transition: all 0.25s;
+    background: transparent;
+    color: rgba(255,255,255,0.4);
+    text-transform: uppercase;
+  }
+  .tab-btn.active {
+    background: linear-gradient(135deg, var(--blue-primary), var(--blue-bright));
+    color: var(--white);
+    box-shadow: 0 2px 16px rgba(34,119,224,0.45);
+  }
+  .tab-btn:hover:not(.active) { color: var(--blue-glow); background: var(--white-ghost); }
+
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* ── MAIN CONTENT GRID ── */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 280px 1fr;
+    gap: 20px;
+    align-items: start;
+  }
+
+  @media (max-width: 900px) {
+    .main-grid { grid-template-columns: 1fr; }
+  }
+
+  /* ── GLASS CARD ── */
+  .card {
+    background: var(--glass);
+    border: 1px solid var(--glass-border);
+    border-radius: 8px;
+    padding: 20px;
+    backdrop-filter: blur(16px);
+    box-shadow: var(--shadow);
+  }
+
+  .card-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: var(--blue-neon);
+    text-transform: uppercase;
+    margin-bottom: 16px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .card-title::before {
+    content: '';
+    display: inline-block; width: 3px; height: 14px;
+    background: var(--blue-neon);
+    border-radius: 2px;
+  }
+
+  /* ── FORM CONTROLS ── */
+  .field { margin-bottom: 14px; }
+  label {
+    display: block;
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 1px;
+    color: rgba(255,255,255,0.65);
+    margin-bottom: 5px;
+    text-transform: uppercase;
+  }
+
+  input[type=number], input[type=range], select {
+    width: 100%;
+    background: rgba(10,22,40,0.7);
+    border: 1px solid rgba(77,166,255,0.3);
+    border-radius: 4px;
+    color: var(--white);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.9rem;
+    padding: 8px 10px;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    appearance: none;
+  }
+  input:focus, select:focus {
+    border-color: var(--blue-neon);
+    box-shadow: 0 0 0 2px rgba(0,180,255,0.18);
+  }
+  input[type=range] {
+    padding: 4px 0; height: 24px;
+    accent-color: var(--blue-neon);
+  }
+  .range-val {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.9rem;
+    color: var(--accent-cyan);
+    float: right;
+    margin-top: -20px;
+  }
+  select option { background: var(--blue-mid); }
+
+  /* ── BUTTONS ── */
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+
+  .btn {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    padding: 9px 14px;
+    border: none; cursor: pointer;
+    border-radius: 4px;
+    transition: all 0.2s;
+    text-transform: uppercase;
+    flex: 1;
+    position: relative; overflow: hidden;
+  }
+  .btn::after {
+    content: '';
+    position: absolute; inset: 0;
+    background: rgba(255,255,255,0.07);
+    opacity: 0; transition: opacity 0.15s;
+  }
+  .btn:hover::after { opacity: 1; }
+
+  .btn-primary {
+    background: linear-gradient(135deg, #1a4fa0, #2277e0);
+    color: #fff;
+    box-shadow: 0 4px 20px rgba(34,119,224,0.4);
+  }
+  .btn-success {
+    background: linear-gradient(135deg, #006633, var(--accent-green));
+    color: #fff;
+    box-shadow: 0 4px 16px rgba(0,230,118,0.3);
+  }
+  .btn-danger {
+    background: linear-gradient(135deg, #7a1010, var(--accent-red));
+    color: #fff;
+    box-shadow: 0 4px 16px rgba(255,68,68,0.3);
+  }
+  .btn-ghost {
+    background: transparent;
+    border: 1px solid var(--glass-border);
+    color: var(--white-dim);
+  }
+  .btn-warn {
+    background: linear-gradient(135deg, #7a5000, var(--accent-gold));
+    color: #000;
+    box-shadow: 0 4px 16px rgba(240,192,64,0.3);
+  }
+  .btn:active { transform: scale(0.97); }
+
+  /* ── STATS ── */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 14px;
+  }
+  .stat-box {
+    background: rgba(10,22,40,0.6);
+    border: 1px solid var(--glass-border);
+    border-radius: 6px;
+    padding: 10px;
+    text-align: center;
+  }
+  .stat-val {
+    font-family: 'Orbitron', monospace;
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: var(--blue-neon);
+    line-height: 1;
+  }
+  .stat-lbl {
+    font-size: 0.65rem;
+    letter-spacing: 1px;
+    color: rgba(255,255,255,0.45);
+    text-transform: uppercase;
+    margin-top: 4px;
+  }
+
+  /* ── LEGEND ── */
+  .legend { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+  .legend-item {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 0.78rem; font-weight: 600;
+    color: rgba(255,255,255,0.75);
+  }
+  .legend-swatch {
+    width: 18px; height: 18px;
+    border-radius: 3px;
+    border: 1px solid rgba(255,255,255,0.15);
+    flex-shrink: 0;
+  }
+
+  /* ── CANVAS CONTAINER ── */
+  .canvas-wrap {
+    position: relative;
+    background: rgba(5,12,25,0.85);
+    border: 1px solid var(--glass-border);
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 0 40px rgba(0,100,255,0.12), inset 0 0 40px rgba(0,0,0,0.4);
+  }
+  .canvas-topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 16px;
+    background: rgba(13,34,68,0.8);
+    border-bottom: 1px solid var(--glass-border);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.75rem;
+    color: rgba(255,255,255,0.5);
+  }
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent-green);
+    box-shadow: 0 0 8px var(--accent-green);
+    display: inline-block; margin-right: 6px;
+    animation: pulse 1.5s infinite;
+  }
+  .status-dot.idle { background: #888; box-shadow: none; animation: none; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  #mainCanvas {
+    display: block;
+    width: 100%; height: auto;
+    image-rendering: pixelated;
+    cursor: crosshair;
+  }
+
+  /* ── PROGRESS BAR ── */
+  .progress-bar-wrap {
+    height: 3px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 0 0 8px 8px;
+    overflow: hidden;
+  }
+  #progressBar {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--blue-primary), var(--blue-neon));
+    transition: width 0.2s;
+    border-radius: 0 0 8px 8px;
+  }
+
+  /* ── PATTERN GRID ── */
+  .pattern-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .pattern-card {
+    background: rgba(10,22,40,0.7);
+    border: 1px solid var(--glass-border);
+    border-radius: 6px;
+    padding: 10px;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-align: center;
+  }
+  .pattern-card:hover, .pattern-card.selected {
+    border-color: var(--blue-neon);
+    background: rgba(0,180,255,0.08);
+    box-shadow: 0 0 12px rgba(0,180,255,0.18);
+  }
+  .pattern-name {
+    font-size: 0.72rem; font-weight: 700;
+    letter-spacing: 0.5px;
+    color: var(--white-dim);
+    text-transform: uppercase;
+  }
+  .pattern-icon {
+    font-size: 1.6rem; margin-bottom: 4px;
+  }
+
+  /* ── ANALYSIS TAB ── */
+  .analysis-section { margin-bottom: 28px; }
+  .analysis-q {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--blue-neon);
+    letter-spacing: 1px;
+    margin-bottom: 10px;
+    padding-left: 12px;
+    border-left: 3px solid var(--blue-neon);
+  }
+  .analysis-a {
+    font-size: 0.92rem;
+    line-height: 1.75;
+    color: rgba(255,255,255,0.8);
+    font-weight: 400;
+  }
+  .analysis-a strong { color: var(--accent-cyan); font-weight: 600; }
+  .analysis-a ul { padding-left: 20px; margin-top: 6px; }
+  .analysis-a ul li { margin-bottom: 4px; }
+
+  .highlight-box {
+    background: rgba(0,180,255,0.06);
+    border: 1px solid rgba(0,180,255,0.18);
+    border-radius: 6px;
+    padding: 14px 16px;
+    margin-top: 10px;
+  }
+
+  /* ── MODE SELECTOR ── */
+  .mode-tabs {
+    display: flex; gap: 4px; margin-bottom: 14px;
+  }
+  .mode-btn {
+    font-family: 'Rajdhani', sans-serif;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 1px;
+    padding: 6px 12px;
+    border: 1px solid var(--glass-border);
+    border-radius: 4px;
+    cursor: pointer;
+    background: transparent;
+    color: rgba(255,255,255,0.45);
+    transition: all 0.2s;
+    text-transform: uppercase;
+  }
+  .mode-btn.active {
+    background: rgba(0,180,255,0.15);
+    border-color: var(--blue-neon);
+    color: var(--blue-neon);
+  }
+
+  /* ── FOOTER ── */
+  footer {
+    text-align: center;
+    margin-top: 40px;
+    padding-top: 20px;
+    border-top: 1px solid var(--glass-border);
+    font-size: 0.7rem;
+    letter-spacing: 1px;
+    color: rgba(255,255,255,0.25);
+    font-family: 'Share Tech Mono', monospace;
+  }
+
+  /* ── CHART ── */
+  #chartCanvas {
+    width: 100%; height: 140px;
+    display: block;
+  }
+  .chart-wrap {
+    background: rgba(5,12,25,0.7);
+    border: 1px solid var(--glass-border);
+    border-radius: 6px;
+    padding: 10px;
+    margin-top: 12px;
+    overflow: hidden;
+  }
+  .chart-label {
+    font-size: 0.65rem; letter-spacing: 1px;
+    color: rgba(255,255,255,0.35);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: rgba(10,22,40,0.5); }
+  ::-webkit-scrollbar-thumb { background: var(--blue-primary); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<div id="bg-layer"></div>
+<div id="bg-overlay"></div>
+<div id="bg-grid"></div>
+
+<div id="app">
+  <header>
+    <div class="badge">Ingeniería en Sistemas</div>
+    <h1>Juego de la Vida</h1>
+    <p class="subtitle">Fenómeno 3 &mdash; Simulación de Crecimiento Urbano</p>
+  </header>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('sim')">⬡ Simulación</button>
+    <button class="tab-btn" onclick="switchTab('urban')">🏙 Crecimiento Urbano</button>
+    <button class="tab-btn" onclick="switchTab('analysis')">📊 Análisis</button>
+  </div>
+
+  <!-- ═══════════════ TAB: SIMULACIÓN CLÁSICA ═══════════════ -->
+  <div id="tab-sim" class="tab-panel active">
+    <div class="main-grid">
+
+      <!-- LEFT PANEL -->
+      <div>
+        <div class="card" style="margin-bottom:16px">
+          <div class="card-title">Configuración</div>
+
+          <div class="field">
+            <label>Tamaño de matriz (N×N)</label>
+            <select id="gridSize" onchange="resetSim()">
+              <option value="50">50 × 50</option>
+              <option value="80">80 × 80</option>
+              <option value="100" selected>100 × 100</option>
+              <option value="150">150 × 150</option>
+              <option value="200">200 × 200</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label>Número de iteraciones</label>
+            <input type="number" id="maxIter" value="200" min="10" max="2000">
+          </div>
+
+          <div class="field">
+            <label>Velocidad (ms/frame) &nbsp;<span class="range-val" id="speedVal">80</span></label>
+            <input type="range" id="speed" min="20" max="500" value="80"
+              oninput="document.getElementById('speedVal').textContent=this.value">
+          </div>
+
+          <div class="field">
+            <label>Densidad inicial (%)</label>
+            <input type="range" id="density" min="5" max="70" value="30"
+              oninput="document.getElementById('denVal').textContent=this.value">
+            <span class="range-val" id="denVal">30</span>
+          </div>
+
+          <div class="field">
+            <label>Patrón inicial</label>
+            <div class="pattern-grid" id="patternGrid">
+              <!-- built by JS -->
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px">
+          <div class="card-title">Controles</div>
+          <div class="btn-row">
+            <button class="btn btn-success" onclick="startSim()">▶ Iniciar</button>
+            <button class="btn btn-danger" onclick="pauseSim()">⏸ Pausa</button>
+          </div>
+          <div class="btn-row" style="margin-top:8px">
+            <button class="btn btn-warn" onclick="stepSim()">⏭ Paso</button>
+            <button class="btn btn-ghost" onclick="resetSim()">↺ Reset</button>
+          </div>
+          <div class="btn-row" style="margin-top:8px">
+            <button class="btn btn-ghost" onclick="clearGrid()">🗑 Limpiar</button>
+            <button class="btn btn-primary" onclick="randomGrid()">🎲 Aleatorio</button>
+          </div>
+          <p style="font-size:0.68rem;color:rgba(255,255,255,0.35);margin-top:10px;letter-spacing:0.5px;">
+            💡 Haz clic en el canvas para dibujar células vivas
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Estadísticas</div>
+          <div class="stats-grid">
+            <div class="stat-box">
+              <div class="stat-val" id="statGen">0</div>
+              <div class="stat-lbl">Generación</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-val" id="statAlive">0</div>
+              <div class="stat-lbl">Vivas</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-val" id="statBorn">0</div>
+              <div class="stat-lbl">Nacieron</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-val" id="statDead">0</div>
+              <div class="stat-lbl">Murieron</div>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <div class="chart-label">Población a lo largo del tiempo</div>
+            <canvas id="chartCanvas"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: CANVAS -->
+      <div>
+        <div class="canvas-wrap">
+          <div class="canvas-topbar">
+            <span><span class="status-dot idle" id="statusDot"></span><span id="statusText">Listo</span></span>
+            <span id="iterLabel">0 / 0</span>
+            <span style="color:var(--blue-neon)" id="fpsLabel">— fps</span>
+          </div>
+          <canvas id="mainCanvas"></canvas>
+          <div class="progress-bar-wrap"><div id="progressBar"></div></div>
+        </div>
+        <div class="card" style="margin-top:16px">
+          <div class="card-title">Leyenda – Juego de la Vida</div>
+          <div class="legend">
+            <div class="legend-item">
+              <div class="legend-swatch" style="background:#0a1628;border-color:#2277e0"></div> Célula muerta (vacía)
+            </div>
+            <div class="legend-item">
+              <div class="legend-swatch" style="background:#2277e0"></div> Célula viva (activa)
+            </div>
+          </div>
+          <p style="font-size:0.75rem;color:rgba(255,255,255,0.4);margin-top:10px;line-height:1.6">
+            <strong style="color:var(--blue-glow)">Reglas de Conway:</strong><br>
+            Una célula viva con 2 o 3 vecinos sobrevive. Una célula muerta con exactamente 3 vecinos nace. En cualquier otro caso, muere o permanece muerta.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════ TAB: CRECIMIENTO URBANO ═══════════════ -->
+  <div id="tab-urban" class="tab-panel">
+    <div class="main-grid">
+
+      <!-- LEFT -->
+      <div>
+        <div class="card" style="margin-bottom:16px">
+          <div class="card-title">Parámetros Urbanos</div>
+
+          <div class="field">
+            <label>Tamaño de la ciudad (N×N)</label>
+            <select id="urbanSize" onchange="resetUrban()">
+              <option value="50">50 × 50</option>
+              <option value="80">80 × 80</option>
+              <option value="100" selected>100 × 100</option>
+              <option value="150">150 × 150</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label>Densidad inicial (%)</label>
+            <input type="range" id="urbanDensity" min="2" max="30" value="8"
+              oninput="document.getElementById('udenVal').textContent=this.value">
+            <span class="range-val" id="udenVal">8</span>
+          </div>
+
+          <div class="field">
+            <label>Umbral de urbanización</label>
+            <input type="range" id="urbanThresh" min="1" max="5" value="2"
+              oninput="document.getElementById('uthVal').textContent=this.value">
+            <span class="range-val" id="uthVal">2</span>
+          </div>
+
+          <div class="field">
+            <label>Prob. de infraestructura (%)</label>
+            <input type="range" id="infraProb" min="0" max="60" value="20"
+              oninput="document.getElementById('infraVal').textContent=this.value">
+            <span class="range-val" id="infraVal">20</span>
+          </div>
+
+          <div class="field">
+            <label>Atractor central</label>
+            <select id="attractorType">
+              <option value="none">Sin atractor</option>
+              <option value="center" selected>Centro urbano</option>
+              <option value="corner">Núcleo en esquina</option>
+              <option value="multi">Múltiples núcleos</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label>Número de iteraciones</label>
+            <input type="number" id="urbanIter" value="300" min="20" max="1000">
+          </div>
+
+          <div class="field">
+            <label>Velocidad (ms/frame) &nbsp;<span class="range-val" id="uspeedVal">100</span></label>
+            <input type="range" id="urbanSpeed" min="30" max="500" value="100"
+              oninput="document.getElementById('uspeedVal').textContent=this.value">
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px">
+          <div class="card-title">Controles</div>
+          <div class="btn-row">
+            <button class="btn btn-success" onclick="startUrban()">▶ Iniciar</button>
+            <button class="btn btn-danger" onclick="pauseUrban()">⏸ Pausa</button>
+          </div>
+          <div class="btn-row" style="margin-top:8px">
+            <button class="btn btn-warn" onclick="stepUrban()">⏭ Paso</button>
+            <button class="btn btn-ghost" onclick="resetUrban()">↺ Reset</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Estadísticas Urbanas</div>
+          <div class="stats-grid">
+            <div class="stat-box">
+              <div class="stat-val" id="uGen">0</div>
+              <div class="stat-lbl">Año simulado</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-val" id="uUrban">0</div>
+              <div class="stat-lbl">Urbano (%)</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-val" id="uInfra">0</div>
+              <div class="stat-lbl">Infraestruc.</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-val" id="uEmpty">0</div>
+              <div class="stat-lbl">Sin urbaniz.</div>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <div class="chart-label">Expansión urbana a lo largo del tiempo</div>
+            <canvas id="urbanChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT -->
+      <div>
+        <div class="canvas-wrap">
+          <div class="canvas-topbar">
+            <span><span class="status-dot idle" id="uStatusDot"></span><span id="uStatusText">Listo</span></span>
+            <span id="uIterLabel">Año 0 / 0</span>
+            <span style="color:var(--accent-gold)" id="uFpsLabel">— fps</span>
+          </div>
+          <canvas id="urbanCanvas"></canvas>
+          <div class="progress-bar-wrap"><div id="uProgressBar"></div></div>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <div class="card-title">Leyenda – Crecimiento Urbano</div>
+          <div class="legend">
+            <div class="legend-item">
+              <div class="legend-swatch" style="background:#1a3a0a"></div> Tierra rural / sin urbanizar
+            </div>
+            <div class="legend-item">
+              <div class="legend-swatch" style="background:#b8860b"></div> Área periurbana (en transición)
+            </div>
+            <div class="legend-item">
+              <div class="legend-swatch" style="background:#2277e0"></div> Zona residencial urbana
+            </div>
+            <div class="legend-item">
+              <div class="legend-swatch" style="background:#e0e0e0"></div> Infraestructura / vías
+            </div>
+            <div class="legend-item">
+              <div class="legend-swatch" style="background:#ff8c00"></div> Centro urbano consolidado
+            </div>
+          </div>
+          <div class="highlight-box" style="margin-top:12px">
+            <p style="font-size:0.78rem;color:rgba(255,255,255,0.65);line-height:1.65">
+              <strong style="color:var(--accent-cyan)">Reglas adaptadas:</strong><br>
+              • Una celda rural se <strong style="color:#2277e0">urbaniza</strong> si tiene ≥ umbral vecinos urbanos<br>
+              • Una celda urbana se vuelve <strong style="color:#ff8c00">consolidada</strong> si tiene ≥ 5 vecinos urbanos<br>
+              • La infraestructura aparece aleatoriamente alrededor de áreas consolidadas<br>
+              • Las zonas periurbanas son el frente de expansión de la ciudad
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════ TAB: ANÁLISIS ═══════════════ -->
+  <div id="tab-analysis" class="tab-panel">
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-title">Parte 3 – Análisis de Resultados: Crecimiento Urbano</div>
+      <p style="font-size:0.85rem;color:rgba(255,255,255,0.45);letter-spacing:0.5px;margin-bottom:20px">
+        Fenómeno 3 asignado según CI mod 5 = 3 &nbsp;|&nbsp; Modelo: Autómata Celular basado en Juego de la Vida
+      </p>
+
+      <div class="analysis-section">
+        <div class="analysis-q">1. ¿Qué comportamiento emergente se observa?</div>
+        <div class="analysis-a">
+          El modelo exhibe múltiples comportamientos emergentes que no están explícitamente programados pero surgen de las interacciones locales entre celdas:
+          <ul>
+            <li><strong>Expansión radial espontánea:</strong> Las ciudades crecen desde núcleos iniciales hacia afuera formando frentes de onda circulares o irregulares, imitando el crecimiento suburbano real.</li>
+            <li><strong>Corredores urbanos:</strong> Se forman conexiones lineales entre núcleos aislados (similares a ejes viales o corredores metropolitanos) sin que ninguna regla los defina explícitamente.</li>
+            <li><strong>Consolidación diferencial:</strong> Las zonas centrales se densifican mientras los bordes permanecen en transición, reproduciendo el gradiente centro–periferia de las ciudades reales.</li>
+            <li><strong>Saturación y estabilización:</strong> El sistema tiende a un estado de equilibrio donde la expansión disminuye por falta de tierra disponible (análogo a las limitaciones físicas de una ciudad real).</li>
+            <li><strong>Fragmentación espacial:</strong> Con densidades iniciales bajas, se forman islas urbanas aisladas que pueden o no conectarse, reproduciendo el fenómeno de sprawl urbano discontinuo.</li>
+          </ul>
+          <div class="highlight-box">
+            Estos patrones emergen exclusivamente de reglas simples de vecindad Moore (8 vecinos), demostrando que la complejidad urbana puede modelarse sin agentes inteligentes individuales.
+          </div>
+        </div>
+      </div>
+
+      <div class="analysis-section">
+        <div class="analysis-q">2. ¿Qué parámetros influyen más en el resultado?</div>
+        <div class="analysis-a">
+          En orden de impacto sobre la dinámica del modelo:
+          <ul>
+            <li><strong>Umbral de urbanización (1–5):</strong> Es el parámetro más crítico. Un umbral bajo (1–2) produce expansión explosiva y sprawl agresivo; un umbral alto (4–5) genera ciudades compactas y lentas. Equivale a la "presión demográfica" necesaria para desarrollar una zona.</li>
+            <li><strong>Distribución y tipo de atractores:</strong> La ubicación de los núcleos iniciales (centro, esquina, múltiple) determina toda la geometría del crecimiento. Los atractores múltiples producen sistemas policéntricos más realistas.</li>
+            <li><strong>Densidad inicial (%):</strong> Con densidades altas se producen ciudades difusas; con densidades bajas emergen núcleos discretos bien definidos. Impacta directamente la velocidad de saturación.</li>
+            <li><strong>Probabilidad de infraestructura:</strong> Genera discontinuidades en el patrón. La infraestructura actúa como catalizador del crecimiento futuro, amplificando el efecto de los corredores urbanos.</li>
+            <li><strong>Número de iteraciones:</strong> Determina la madurez de la ciudad simulada. Las primeras iteraciones muestran expansión rápida; las últimas reflejan consolidación y saturación.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="analysis-section">
+        <div class="analysis-q">3. ¿El modelo representa adecuadamente el fenómeno?</div>
+        <div class="analysis-a">
+          El modelo captura <strong>aspectos cualitativos importantes</strong> del crecimiento urbano real:
+          <ul>
+            <li>✓ Reproduce la expansión centrífuga desde núcleos consolidados.</li>
+            <li>✓ Genera gradientes de densidad (centro denso → periferia difusa) observados en ciudades latinoamericanas como La Paz–El Alto.</li>
+            <li>✓ Modela la influencia de la proximidad a zonas ya urbanizadas (efecto de contagio espacial).</li>
+            <li>✓ Simula la formación de infraestructura como resultado del crecimiento, no como su causa.</li>
+            <li>✓ El fenómeno de saturación corresponde al crecimiento limitado por barreras geográficas o saturación del suelo.</li>
+          </ul>
+          <div class="highlight-box">
+            Sin embargo, la representación es <strong>cualitativa, no cuantitativa</strong>. Sirve para comprender dinámicas generales, pero no para predecir con precisión el crecimiento de una ciudad específica.
+          </div>
+        </div>
+      </div>
+
+      <div class="analysis-section">
+        <div class="analysis-q">4. ¿Qué limitaciones tiene el modelo?</div>
+        <div class="analysis-a">
+          El modelo presenta las siguientes limitaciones fundamentales:
+          <ul>
+            <li><strong>Homogeneidad del espacio:</strong> El modelo asume que todas las celdas son igualmente aptas para urbanizarse, ignorando factores topográficos, legales o económicos reales (zonas de riesgo, parques nacionales, tierra privada).</li>
+            <li><strong>Ausencia de agentes económicos:</strong> No modela decisiones de agentes (familias, empresas, gobierno) que en realidad conducen el crecimiento urbano a través de precios del suelo, políticas de vivienda o inversión.</li>
+            <li><strong>Tiempo discreto y artificial:</strong> Cada "generación" representa un paso de tiempo abstracto, no un año real. La correspondencia temporal es arbitraria.</li>
+            <li><strong>Sin demografía:</strong> No incorpora variables como natalidad, migración interna, mortalidad o densidad de población dentro de cada celda.</li>
+            <li><strong>Bordes toroidales o fijos:</strong> El tratamiento de los bordes de la cuadrícula no refleja la realidad geográfica de barreras naturales (ríos, montañas) que sí limitan el crecimiento real.</li>
+            <li><strong>Reglas uniformes:</strong> Las reglas de transición son idénticas para todo el espacio, mientras que el crecimiento urbano real es altamente heterogéneo (zonificación, normativas, acceso a servicios).</li>
+            <li><strong>Sin retroalimentación socioeconómica:</strong> El modelo no captura cómo el propio crecimiento cambia las condiciones (especulación del suelo, congestión, servicios).</li>
+          </ul>
+          <div class="highlight-box">
+            <strong>Conclusión:</strong> El Juego de la Vida es una excelente herramienta pedagógica para introducir conceptos de complejidad y emergencia en sistemas urbanos. Para modelado urbano aplicado, se requieren modelos más sofisticados como SLEUTH, Land Change Modeler o autómatas celulares con agentes (ABMS).
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    © 2026 Ingenieria de Sistemas, UPEA., Unv. Ruben Condori Cosme.
+  </footer>
+</div>
+
+<script>
+/* ══════════════════════════════════════════
+   PARTE 1 – JUEGO DE LA VIDA CLÁSICO
+══════════════════════════════════════════ */
+
+const PATTERNS = [
+  { name: 'Aleatorio', icon: '🎲', fn: 'random' },
+  { name: 'Glider', icon: '🚀', fn: 'glider' },
+  { name: 'Pulsador', icon: '💓', fn: 'blinker' },
+  { name: 'Cañón', icon: '🔫', fn: 'gosper' },
+  { name: 'R-Pentomino', icon: '✳', fn: 'rPentomino' },
+  { name: 'Vacío', icon: '⬜', fn: 'empty' },
+];
+
+let simCanvas, simCtx, chartCanvas, chartCtx;
+let simGrid, simNext;
+let simN = 100, simRunning = false, simTimer = null;
+let simGen = 0, simMaxIter = 200;
+let simHistory = [];
+let simLastFrame = 0, simFPS = 0;
+let selectedPattern = 'random';
+
+function initSim() {
+  simCanvas = document.getElementById('mainCanvas');
+  simCtx = simCanvas.getContext('2d');
+  chartCanvas = document.getElementById('chartCanvas');
+  chartCtx = chartCanvas.getContext('2d');
+  buildPatternGrid();
+  resetSim();
+  simCanvas.addEventListener('mousedown', onSimCanvasDown);
+  simCanvas.addEventListener('mousemove', onSimCanvasMove);
+}
+
+function buildPatternGrid() {
+  const pg = document.getElementById('patternGrid');
+  pg.innerHTML = '';
+  PATTERNS.forEach(p => {
+    const d = document.createElement('div');
+    d.className = 'pattern-card' + (p.fn === selectedPattern ? ' selected' : '');
+    d.innerHTML = `<div class="pattern-icon">${p.icon}</div><div class="pattern-name">${p.name}</div>`;
+    d.onclick = () => {
+      selectedPattern = p.fn;
+      document.querySelectorAll('#patternGrid .pattern-card').forEach(c => c.classList.remove('selected'));
+      d.classList.add('selected');
+    };
+    pg.appendChild(d);
+  });
+}
+
+function makeGrid(n) {
+  return Array.from({length: n}, () => new Uint8Array(n));
+}
+
+function resetSim() {
+  simN = parseInt(document.getElementById('gridSize').value);
+  simMaxIter = parseInt(document.getElementById('maxIter').value);
+  simGrid = makeGrid(simN);
+  simNext = makeGrid(simN);
+  simGen = 0; simHistory = [];
+  clearTimer();
+  setStatus('idle', 'Listo');
+  applyPattern();
+  renderSim();
+  updateSimStats(0, 0);
+  drawChart(chartCtx, chartCanvas, [], '#2277e0', '#00b4ff');
+}
+
+function applyPattern() {
+  const n = simN;
+  const cx = Math.floor(n/2), cy = Math.floor(n/2);
+  switch(selectedPattern) {
+    case 'random': randomGrid(); break;
+    case 'empty': /* nothing */ break;
+    case 'glider':
+      [[0,1],[1,2],[2,0],[2,1],[2,2]].forEach(([r,c]) => {
+        if(cx+r<n && cy+c<n) simGrid[cx+r][cy+c] = 1;
+      });
+      break;
+    case 'blinker':
+      for(let i=-1;i<=1;i++) if(cx+i>=0&&cx+i<n) simGrid[cx+i][cy] = 1;
+      break;
+    case 'gosper': placeGosper(cx-5, cy-5); break;
+    case 'rPentomino':
+      [[0,1],[0,2],[1,0],[1,1],[2,1]].forEach(([r,c]) => {
+        if(cx+r<n && cy+c<n) simGrid[cx+r][cy+c] = 1;
+      });
+      break;
+    default: randomGrid();
+  }
+}
+
+function placeGosper(sr, sc) {
+  const cells = [
+    [0,24],[1,22],[1,24],[2,12],[2,13],[2,20],[2,21],[2,34],[2,35],
+    [3,11],[3,15],[3,20],[3,21],[3,34],[3,35],[4,0],[4,1],[4,10],
+    [4,16],[4,20],[4,21],[5,0],[5,1],[5,10],[5,14],[5,16],[5,17],
+    [5,22],[5,24],[6,10],[6,16],[6,24],[7,11],[7,15],[8,12],[8,13]
+  ];
+  cells.forEach(([r,c]) => {
+    const rr=sr+r, cc=sc+c;
+    if(rr>=0&&rr<simN&&cc>=0&&cc<simN) simGrid[rr][cc]=1;
+  });
+}
+
+function randomGrid() {
+  const den = parseInt(document.getElementById('density').value)/100;
+  for(let r=0;r<simN;r++) for(let c=0;c<simN;c++)
+    simGrid[r][c] = Math.random()<den ? 1 : 0;
+  renderSim();
+}
+
+function clearGrid() {
+  simGrid = makeGrid(simN);
+  renderSim();
+}
+
+function simStep() {
+  let born=0, died=0, alive=0;
+  const prev = simGrid.map(r => Uint8Array.from(r));
+  for(let r=0;r<simN;r++) for(let c=0;c<simN;c++) {
+    let n=0;
+    for(let dr=-1;dr<=1;dr++) for(let dc=-1;dc<=1;dc++) {
+      if(dr===0&&dc===0) continue;
+      const rr=(r+dr+simN)%simN, cc=(c+dc+simN)%simN;
+      n += prev[rr][cc];
+    }
+    const was = prev[r][c];
+    const will = (was===1 && (n===2||n===3)) || (was===0 && n===3) ? 1 : 0;
+    simGrid[r][c] = will;
+    if(will===1) alive++;
+    if(was===0&&will===1) born++;
+    if(was===1&&will===0) died++;
+  }
+  simGen++;
+  return {alive, born, died};
+}
+
+function renderSim() {
+  const cs = Math.max(2, Math.floor(600/simN));
+  simCanvas.width = simN*cs; simCanvas.height = simN*cs;
+  simCtx.fillStyle = '#050c19';
+  simCtx.fillRect(0,0,simCanvas.width,simCanvas.height);
+  for(let r=0;r<simN;r++) for(let c=0;c<simN;c++) {
+    if(simGrid[r][c]) {
+      const intensity = Math.min(1, 0.5 + Math.random()*0.5);
+      simCtx.fillStyle = `rgba(34,119,224,${intensity})`;
+      simCtx.fillRect(c*cs, r*cs, cs, cs);
+    }
+  }
+}
+
+function startSim() {
+  if(simRunning) return;
+  simRunning = true;
+  setStatus('running', 'Simulando...');
+  runSimLoop();
+}
+
+function pauseSim() {
+  simRunning = false;
+  clearTimer();
+  setStatus('idle', 'Pausado');
+}
+
+function stepSim() {
+  pauseSim();
+  const st = simStep();
+  updateSimStats(st.alive, st.born, st.died);
+  renderSim();
+  updateProgress();
+}
+
+function runSimLoop() {
+  if(!simRunning) return;
+  simMaxIter = parseInt(document.getElementById('maxIter').value);
+  if(simGen >= simMaxIter) {
+    simRunning = false;
+    setStatus('idle', 'Completado ✓');
+    return;
+  }
+  const st = simStep();
+  updateSimStats(st.alive, st.born, st.died);
+  simHistory.push(st.alive);
+  renderSim();
+  updateProgress();
+  const speed = parseInt(document.getElementById('speed').value);
+  simTimer = setTimeout(runSimLoop, speed);
+}
+
+function updateSimStats(alive, born, died) {
+  document.getElementById('statGen').textContent = simGen;
+  document.getElementById('statAlive').textContent = alive;
+  document.getElementById('statBorn').textContent = born;
+  document.getElementById('statDead').textContent = died;
+  document.getElementById('iterLabel').textContent = `${simGen} / ${simMaxIter}`;
+  if(simHistory.length > 1) drawChart(chartCtx, chartCanvas, simHistory, '#2277e0', '#00b4ff');
+}
+
+function updateProgress() {
+  const pct = simMaxIter > 0 ? (simGen/simMaxIter*100) : 0;
+  document.getElementById('progressBar').style.width = pct+'%';
+}
+
+function setStatus(state, text) {
+  const dot = document.getElementById('statusDot');
+  dot.className = 'status-dot' + (state==='running' ? '' : ' idle');
+  document.getElementById('statusText').textContent = text;
+}
+
+function clearTimer() {
+  if(simTimer) { clearTimeout(simTimer); simTimer=null; }
+}
+
+// Canvas drawing
+let isDrawing = false;
+function onSimCanvasDown(e) { isDrawing = true; drawOnCanvas(e); }
+function onSimCanvasMove(e) { if(isDrawing) drawOnCanvas(e); }
+document.addEventListener('mouseup', () => isDrawing=false);
+
+function drawOnCanvas(e) {
+  const rect = simCanvas.getBoundingClientRect();
+  const scaleX = simCanvas.width / rect.width;
+  const scaleY = simCanvas.height / rect.height;
+  const px = (e.clientX - rect.left) * scaleX;
+  const py = (e.clientY - rect.top) * scaleY;
+  const cs = simCanvas.width / simN;
+  const c = Math.floor(px/cs), r = Math.floor(py/cs);
+  if(r>=0&&r<simN&&c>=0&&c<simN) { simGrid[r][c] = 1; renderSim(); }
+}
+
+// Mini chart
+function drawChart(ctx, canvas, data, color1, color2) {
+  const W = canvas.parentElement.clientWidth - 20 || 200;
+  const H = 130;
+  canvas.width = W; canvas.height = H;
+  ctx.clearRect(0,0,W,H);
+  if(data.length < 2) return;
+  const max = Math.max(...data, 1);
+  const pts = data.map((v,i) => [i/(data.length-1)*W, H - (v/max)*(H-10)]);
+  const grad = ctx.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0, color2+'55');
+  grad.addColorStop(1, 'transparent');
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], H);
+  pts.forEach(([x,y]) => ctx.lineTo(x,y));
+  ctx.lineTo(pts[pts.length-1][0], H);
+  ctx.closePath();
+  ctx.fillStyle = grad; ctx.fill();
+  ctx.beginPath();
+  pts.forEach(([x,y],i) => i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y));
+  ctx.strokeStyle = color1; ctx.lineWidth = 2; ctx.stroke();
+}
+
+
+/* ══════════════════════════════════════════
+   PARTE 2 – CRECIMIENTO URBANO
+   Estados: 0=rural, 1=periurbano, 2=residencial, 3=infraestructura, 4=consolidado
+══════════════════════════════════════════ */
+
+let uCanvas, uCtx, uChartCanvas, uChartCtx;
+let uGrid, uNext;
+let uN=100, uRunning=false, uTimer=null;
+let uGen=0, uMaxIter=300;
+let uHistory=[];
+
+// Color palette for urban states
+const URBAN_COLORS = [
+  '#1a3a0a',  // 0 rural
+  '#8b6914',  // 1 periurbano
+  '#2277e0',  // 2 residencial
+  '#c8c8c8',  // 3 infraestructura
+  '#ff8c00',  // 4 consolidado
+];
+
+function initUrban() {
+  uCanvas = document.getElementById('urbanCanvas');
+  uCtx = uCanvas.getContext('2d');
+  uChartCanvas = document.getElementById('urbanChart');
+  uChartCtx = uChartCanvas.getContext('2d');
+  resetUrban();
+}
+
+function makeUrbanGrid(n) {
+  return Array.from({length:n}, ()=>new Uint8Array(n));
+}
+
+function resetUrban() {
+  uN = parseInt(document.getElementById('urbanSize').value);
+  uMaxIter = parseInt(document.getElementById('urbanIter').value);
+  uGrid = makeUrbanGrid(uN);
+  uNext = makeUrbanGrid(uN);
+  uGen = 0; uHistory = [];
+  clearUTimer();
+  setUStatus('idle','Listo');
+  seedUrban();
+  renderUrban();
+  updateUrbanStats();
+  drawChart(uChartCtx, uChartCanvas, [], '#2277e0', '#00b4ff');
+}
+
+function seedUrban() {
+  const den = parseInt(document.getElementById('urbanDensity').value)/100;
+  const attractor = document.getElementById('attractorType').value;
+
+  // Random seeds
+  for(let r=0;r<uN;r++) for(let c=0;c<uN;c++) {
+    uGrid[r][c] = Math.random() < den ? 2 : 0;
+  }
+
+  // Attractor nuclei
+  const cx=Math.floor(uN/2), cy=Math.floor(uN/2);
+  function placeCore(rr,cc,radius=4) {
+    for(let dr=-radius;dr<=radius;dr++) for(let dc=-radius;dc<=radius;dc++) {
+      if(dr*dr+dc*dc<=radius*radius) {
+        const r=rr+dr, c=cc+dc;
+        if(r>=0&&r<uN&&c>=0&&c<uN) uGrid[r][c]=4;
+      }
+    }
+  }
+
+  if(attractor==='center') placeCore(cx,cy,5);
+  else if(attractor==='corner') placeCore(5,5,4);
+  else if(attractor==='multi') {
+    placeCore(cx,cy,3);
+    placeCore(Math.floor(uN*0.25),Math.floor(uN*0.25),3);
+    placeCore(Math.floor(uN*0.75),Math.floor(uN*0.75),3);
+    placeCore(Math.floor(uN*0.25),Math.floor(uN*0.75),3);
+  }
+}
+
+function urbanStep() {
+  const thresh = parseInt(document.getElementById('urbanThresh').value);
+  const infraProb = parseInt(document.getElementById('infraProb').value)/100;
+  const prev = uGrid.map(r=>Uint8Array.from(r));
+
+  for(let r=0;r<uN;r++) for(let c=0;c<uN;c++) {
+    const st = prev[r][c];
+    let urbanNeighbors=0, consolidatedNeighbors=0;
+
+    for(let dr=-1;dr<=1;dr++) for(let dc=-1;dc<=1;dc++) {
+      if(dr===0&&dc===0) continue;
+      const rr=(r+dr+uN)%uN, cc=(c+dc+uN)%uN;
+      const ns = prev[rr][cc];
+      if(ns===2||ns===4) urbanNeighbors++;
+      if(ns===4) consolidatedNeighbors++;
+    }
+
+    let newSt = st;
+    if(st===0) { // rural
+      if(urbanNeighbors >= thresh) newSt = 1; // → periurbano
+    } else if(st===1) { // periurbano
+      if(urbanNeighbors >= thresh) newSt = 2; // → residencial
+      else if(urbanNeighbors < 1) newSt = 0;  // → rural si se aísla
+    } else if(st===2) { // residencial
+      if(consolidatedNeighbors >= 2 || urbanNeighbors >= 5) newSt = 4; // → consolidado
+      // infraestructura aleatoria cerca de zonas consolidadas
+      if(consolidatedNeighbors >= 1 && Math.random() < infraProb) newSt = 3;
+    } else if(st===3) { // infraestructura – permanente
+      newSt = 3;
+    } else if(st===4) { // consolidado – permanente
+      newSt = 4;
+    }
+    uNext[r][c] = newSt;
+  }
+  // swap
+  for(let r=0;r<uN;r++) for(let c=0;c<uN;c++) uGrid[r][c]=uNext[r][c];
+  uGen++;
+}
+
+function renderUrban() {
+  const cs = Math.max(2, Math.floor(600/uN));
+  uCanvas.width=uN*cs; uCanvas.height=uN*cs;
+  for(let r=0;r<uN;r++) for(let c=0;c<uN;c++) {
+    uCtx.fillStyle = URBAN_COLORS[uGrid[r][c]] || '#050c19';
+    uCtx.fillRect(c*cs,r*cs,cs,cs);
+  }
+}
+
+function updateUrbanStats() {
+  let urban=0, infra=0, empty=0;
+  const total=uN*uN;
+  for(let r=0;r<uN;r++) for(let c=0;c<uN;c++) {
+    const v=uGrid[r][c];
+    if(v===2||v===4) urban++;
+    else if(v===3) infra++;
+    else if(v===0) empty++;
+  }
+  document.getElementById('uGen').textContent=uGen;
+  document.getElementById('uUrban').textContent=((urban/total)*100).toFixed(1);
+  document.getElementById('uInfra').textContent=infra;
+  document.getElementById('uEmpty').textContent=empty;
+  document.getElementById('uIterLabel').textContent=`Año ${uGen} / ${uMaxIter}`;
+  uHistory.push((urban/total)*100);
+  if(uHistory.length>1) drawChart(uChartCtx,uChartCanvas,uHistory,'#ff8c00','#ffb347');
+}
+
+function startUrban() {
+  if(uRunning) return;
+  uRunning=true;
+  setUStatus('running','Expandiendo...');
+  runUrbanLoop();
+}
+
+function pauseUrban() {
+  uRunning=false; clearUTimer();
+  setUStatus('idle','Pausado');
+}
+
+function stepUrban() {
+  pauseUrban();
+  urbanStep(); renderUrban(); updateUrbanStats();
+  const pct=uMaxIter>0?(uGen/uMaxIter*100):0;
+  document.getElementById('uProgressBar').style.width=pct+'%';
+}
+
+function runUrbanLoop() {
+  if(!uRunning) return;
+  uMaxIter=parseInt(document.getElementById('urbanIter').value);
+  if(uGen>=uMaxIter) { uRunning=false; setUStatus('idle','Ciudad formada ✓'); return; }
+  urbanStep(); renderUrban(); updateUrbanStats();
+  const pct=(uGen/uMaxIter*100);
+  document.getElementById('uProgressBar').style.width=pct+'%';
+  const spd=parseInt(document.getElementById('urbanSpeed').value);
+  uTimer=setTimeout(runUrbanLoop, spd);
+}
+
+function setUStatus(state, text) {
+  const dot=document.getElementById('uStatusDot');
+  dot.className='status-dot'+(state==='running'?'' : ' idle');
+  document.getElementById('uStatusText').textContent=text;
+}
+
+function clearUTimer() {
+  if(uTimer){clearTimeout(uTimer);uTimer=null;}
+}
+
+/* ── TABS ── */
+function switchTab(tab) {
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('tab-'+tab).classList.add('active');
+  event.target.classList.add('active');
+}
+
+/* ── INIT ── */
+window.addEventListener('DOMContentLoaded', () => {
+  initSim();
+  initUrban();
+});
+</script>
+</body>
+</html>
